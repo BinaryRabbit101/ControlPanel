@@ -114,6 +114,7 @@ return [
         'littlepocketmeseum' => 'LittlePocketMeseum',
         'magic-deck-builder' => 'Magic Deck Builder',
         'mantel' => 'Mantel',
+        'memo' => 'Memo',
         'milerage' => 'MileRage',
         'mini-pc' => 'mini-pc',
         'models' => 'Models',
