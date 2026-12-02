@@ -78,7 +78,6 @@ return [
         'StoryCampaign',
         'NorthernCall_v2',
         'PasswordVault',
-        'Studio',
     ],
 
     /*
