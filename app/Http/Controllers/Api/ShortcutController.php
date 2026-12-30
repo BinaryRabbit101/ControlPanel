@@ -57,11 +57,26 @@ class ShortcutController extends Controller
      */
     public function session(Request $request): JsonResponse
     {
+        // `gerald_message` = a Gerald message number for the fresh session's first
+        // prompt. Only Gerald's key may send it; from an account token it is refused.
+        $raw = $request->input('gerald_message');
+        $geraldMessage = null;
+        if ($raw !== null && $raw !== '') {
+            if ($this->via($request) !== 'gerald') {
+                return $this->json(new VerbResult(false, 'gerald_message is only for Gerald.', status: 422));
+            }
+            $geraldMessage = ShortcutVerbs::geraldMessage($raw);
+            if ($geraldMessage instanceof VerbResult) {
+                return $this->json($geraldMessage);
+            }
+        }
+
         return $this->json($this->verbs->session(
             $request->user(),
             (string) $request->input('project', ''),
             (string) $request->input('dir', ''),
             $this->via($request),
+            $geraldMessage,
         ));
     }
 

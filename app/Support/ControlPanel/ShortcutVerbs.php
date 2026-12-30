@@ -79,15 +79,50 @@ class ShortcutVerbs
      * card: Windows gets only the key, so the session always starts in the
      * project's own listed folder. `$via` names a service key (Gerald) when
      * `$user` is null.
+     *
+     * `$geraldMessage` (Gerald's key only; the controller enforces that) runs
+     * win.launch-claude-gerald instead: the same launch, plus the number, which
+     * Windows turns into the session's fixed first prompt. It is refused when
+     * win.launch-claude itself is switched off.
      */
-    public function session(?User $user, ?string $project, ?string $dir = null, ?string $via = null): VerbResult
+    public function session(?User $user, ?string $project, ?string $dir = null, ?string $via = null, ?int $geraldMessage = null): VerbResult
     {
         $project = trim((string) $dir) !== '' ? $this->projectForDir((string) $dir) : $this->project($project);
         if ($project instanceof VerbResult) {
             return $project;
         }
 
+        if ($geraldMessage !== null) {
+            $plain = $this->registry->find('win.launch-claude');
+            if ($plain === null || ! $plain->enabled) {
+                return new VerbResult(false, 'That action is disabled.', status: 403);
+            }
+
+            return $this->run($user, 'win.launch-claude-gerald', $project['key'], "Starting a Claude session in {$project['label']}.", arg2: 'gerald-'.$geraldMessage, via: $via);
+        }
+
         return $this->run($user, 'win.launch-claude', $project['key'], "Starting a Claude session in {$project['label']}.", via: $via);
+    }
+
+    /**
+     * `gerald_message` as sent: a whole number from 1 to 999999999 (a JSON
+     * integer or a string of digits), or null when absent or blank.
+     */
+    public static function geraldMessage(mixed $raw): int|VerbResult|null
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $n = match (true) {
+            is_int($raw) => $raw,
+            is_string($raw) && preg_match('/^[1-9][0-9]{0,8}\z/', $raw) === 1 => (int) $raw,
+            default => 0,
+        };
+        if ($n < 1 || $n > 999999999) {
+            return new VerbResult(false, 'gerald_message must be a whole number from 1 to 999999999.', status: 422);
+        }
+
+        return $n;
     }
 
     /**

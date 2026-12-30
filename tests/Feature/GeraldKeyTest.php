@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Support\ControlPanel\ActionRegistry;
 use App\Support\ControlPanel\Projects;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
@@ -330,5 +331,137 @@ class GeraldKeyTest extends TestCase
         $this->assertSame('music', Projects::keyForDir('c:/users/binar/documents/websites/studio/generators/music'));
         $this->assertSame('northerncall-v2', Projects::keyForDir('C:\Users\binar\Documents\websites\NorthernCall_v2'));
         $this->assertNull(Projects::keyForDir('C:\Users\binar\Documents\websites\Gerald'));
+    }
+
+    // ---- gerald_message: a fresh session that briefs itself ------------------
+
+    public function test_a_gerald_message_number_goes_to_the_wrapper_as_gerald_n_and_nothing_else(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['dir' => 'C:\Users\binar\Documents\HUB\drafts', 'gerald_message' => 42])
+            ->assertOk()
+            ->assertJson(['ok' => true, 'message' => 'Starting a Claude session in HUB.'])
+            ->assertJsonPath('action.action_id', 'win.launch-claude-gerald')
+            ->assertJsonPath('action.arg', 'hub')
+            ->assertJsonPath('action.arg2', 'gerald-42');
+
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'hub', 'gerald-42']);
+        Process::assertRanTimes(fn ($p) => true, 1);
+        $this->assertDatabaseHas('action_logs', ['action_id' => 'win.launch-claude-gerald', 'arg' => 'hub', 'arg2' => 'gerald-42', 'user_id' => null, 'via' => 'gerald']);
+    }
+
+    public function test_a_gerald_message_works_by_project_name_and_as_a_digit_string(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'Date Night', 'gerald_message' => '999999999'])
+            ->assertOk()
+            ->assertJsonPath('action.arg2', 'gerald-999999999');
+
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'date-night', 'gerald-999999999']);
+    }
+
+    // Laravel's TrimStrings runs on every request, so whitespace around the digits is
+    // gone before the check; what reaches the wrapper is rebuilt from the integer.
+    public function test_whitespace_around_a_gerald_message_is_trimmed_by_laravel(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => " 42\n"])
+            ->assertOk()
+            ->assertJsonPath('action.arg2', 'gerald-42');
+    }
+
+    /** @return array<string, array{0: mixed}> */
+    public static function badGeraldMessages(): array
+    {
+        return [
+            'zero' => [0],
+            'negative' => [-5],
+            'too big' => [1000000000],
+            'a float' => [4.2],
+            'true' => [true],
+            'leading zero' => ['042'],
+            'letters' => ['12a'],
+            'shell text' => ['42; calc'],
+            'an array' => [[42]],
+            'words' => ['Deploy Hearth now'],
+        ];
+    }
+
+    #[DataProvider('badGeraldMessages')]
+    public function test_a_malformed_gerald_message_is_refused_and_nothing_runs($bad): void
+    {
+        Process::fake();
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => $bad])
+            ->assertStatus(422)
+            ->assertJson(['ok' => false, 'message' => 'gerald_message must be a whole number from 1 to 999999999.']);
+
+        Process::assertNothingRan();
+        $this->assertDatabaseCount('action_logs', 0);
+    }
+
+    public function test_the_owner_token_may_not_send_a_gerald_message(): void
+    {
+        Process::fake();
+
+        $this->withHeader('X-Api-Token', $this->token)
+            ->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => 42])
+            ->assertStatus(422)
+            ->assertJson(['ok' => false, 'message' => 'gerald_message is only for Gerald.']);
+
+        Process::assertNothingRan();
+    }
+
+    public function test_a_blank_gerald_message_is_a_plain_launch(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        foreach ([null, ''] as $blank) {
+            $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => $blank])
+                ->assertOk()
+                ->assertJsonPath('action.action_id', 'win.launch-claude')
+                ->assertJsonPath('action.arg2', null);
+        }
+
+        // And the owner's plain launch is unchanged: no second argument at all.
+        $this->withHeader('X-Api-Token', $this->token)->postJson('/api/shortcut/session', ['project' => 'HUB'])->assertOk();
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'hub']);
+        Process::assertNotRan(fn ($p) => count($p->command) > 2);
+    }
+
+    public function test_a_gerald_message_never_rides_on_a_resume(): void
+    {
+        $this->fakeRecentAll();
+
+        $this->gerald()->postJson('/api/shortcut/resume', ['session' => self::SESSION, 'gerald_message' => 42])
+            ->assertOk()
+            ->assertJsonPath('action.action_id', 'win.resume-claude');
+
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'hub', self::SESSION]);
+        Process::assertNotRan(fn ($p) => in_array('gerald-42', $p->command, true));
+    }
+
+    public function test_a_gerald_launch_is_refused_while_start_session_is_switched_off(): void
+    {
+        Process::fake();
+        config()->set('control_panel.disabled', ['win.launch-claude']);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => 42])
+            ->assertStatus(403)
+            ->assertJsonPath('ok', false);
+
+        Process::assertNothingRan();
+    }
+
+    public function test_the_gerald_launch_is_not_a_dashboard_card(): void
+    {
+        $action = app(ActionRegistry::class)->find('win.launch-claude-gerald');
+
+        $this->assertNotNull($action);
+        $this->assertTrue($action->hidden);
+        $this->assertSame('gerald-message', $action->argKind2);
     }
 }

@@ -52,6 +52,16 @@ class ActionRegistry
                 handler: 'inline', script: 'ping', device: 'windows-pc',
                 description: 'Is Gemini awake? (read-only)', timeout: 15,
             ),
+            // A fresh session opened from Gerald (websites\Gerald): the same launch,
+            // plus ONE Gerald message number, which Windows turns into a fixed first
+            // prompt ("read message <N>, tell the owner, wait"). Never a resume, and
+            // only the number travels: no text from the message. Not a card.
+            new Action(
+                id: 'win.launch-claude-gerald', label: 'Start Session (Gerald)', category: 'Gemini',
+                handler: 'ssh', script: 'win-launch-claude.sh', argKind: 'project', argKind2: 'gerald-message',
+                hidden: true, timeout: 30,
+                description: 'Start a fresh Claude session that first reads one Gerald message, by its number only.',
+            ),
             // Resume an earlier session of a project ("Resume recent" list on
             // the Start Session card, and the Shortcut). Not cards of their own.
             new Action(
@@ -187,6 +197,8 @@ class ActionRegistry
             // re-checks it is one of the project's own sessions.
             'session-id' => $this->ensureSessionId($arg, $field),
             'session-id-optional' => ($arg === null || $arg === '') ? null : $this->ensureSessionId($arg, $field),
+            // "gerald-<N>": a Gerald message number, 1 to 999999999, digits only.
+            'gerald-message' => $this->ensureGeraldMessage($arg, $field),
             default => throw ValidationException::withMessages([$field => "Unknown argument kind for {$action->id}."]),
         };
     }
@@ -195,6 +207,18 @@ class ActionRegistry
     {
         if ($arg === null || preg_match('/^[1-9][0-9]{0,6}$/', $arg) !== 1) {
             throw ValidationException::withMessages([$field => 'Invalid session.']);
+        }
+
+        return $arg;
+    }
+
+    /** The wrapper's second argument for a launch opened from Gerald. \z: no trailing newline. */
+    public const GERALD_MESSAGE_ARG_PATTERN = '/^gerald-[1-9][0-9]{0,8}\z/';
+
+    private function ensureGeraldMessage(?string $arg, string $field): string
+    {
+        if ($arg === null || preg_match(self::GERALD_MESSAGE_ARG_PATTERN, $arg) !== 1) {
+            throw ValidationException::withMessages([$field => 'Invalid Gerald message.']);
         }
 
         return $arg;

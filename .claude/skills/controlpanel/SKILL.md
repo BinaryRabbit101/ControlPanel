@@ -195,6 +195,13 @@ whose `dir` in `config/control_panel.php` `projects` is that folder or its neare
 wins over `project`; a folder no project lists, a relative path or a `..` segment is a 422 and
 nothing runs. Each project's `dir` mirrors its `LaunchClaudeSession_<key>` task's `-Dir`; keep
 the two in step. Windows still gets only the key.
+`POST /api/shortcut/session` also takes `gerald_message` (2026-12-30; Gerald's key only, refused
+with a 422 from an account token; a whole number 1–999999999). It runs the hidden action
+`win.launch-claude-gerald` (same wrapper, arg2 `gerald-<N>`; refused while `win.launch-claude`
+is disabled) → `prep-launch -GeraldMessage <N>` → a stamped `next-gerald-<key>.txt` sentinel →
+`launch` adds ONE fixed first prompt with only N in it ("Opened from Gerald for message N. First
+run: py …\Gerald\scripts\gerald.py show N …"). Digits are checked in Laravel, the wrapper and
+twice on Windows; never on a resume. No number = exactly the old launch.
 Full recipe: `provisioning/windows-actions-runbook.md` § "iPhone Shortcut".
 
 ## Claude connector (moved to Butler)

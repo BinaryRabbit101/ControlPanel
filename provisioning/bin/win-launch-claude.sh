@@ -8,6 +8,10 @@
 #                           opus-4-8 / sonnet-5 / fable-5 / default)
 #        OR a session id  (lowercase UUID) -> resume that session, default model
 #   $3 = session id       -> resume that session with the model in $2
+#   $2 = "gerald-<N>"   -> a fresh launch, default model, opened from Gerald:
+#                               N (1-999999999, digits only) goes to Windows as
+#                               -GeraldMessage N and becomes the session's fixed
+#                               first prompt. Never with a resume. (added 2026-12-30)
 #
 # Every token is guarded here (defense-in-depth on top of the Laravel
 # allowlist). The model is handed to Windows by name only; claude-session.ps1
@@ -29,6 +33,20 @@ RESUME="${3:-}"
 if [ -z "$RESUME" ] && [[ "$MODEL" =~ $UUID_RE ]]; then
     RESUME="$MODEL"
     MODEL="default"
+fi
+
+# A Gerald message number in the model slot: a fresh launch with the default
+# model. Digits only, checked here and again on Windows; nothing else from the
+# message ever travels.
+GERALD_ARG=""
+if [[ "$MODEL" =~ ^gerald-([1-9][0-9]{0,8})$ ]]; then
+    if [ -n "$RESUME" ]; then
+        echo "A Gerald message opens a fresh session only" >&2; exit 2
+    fi
+    GERALD_ARG=" -GeraldMessage ${BASH_REMATCH[1]}"
+    MODEL="default"
+elif [[ "$MODEL" == gerald-* ]]; then
+    echo "Invalid Gerald message number" >&2; exit 2
 fi
 
 case "$PROJECT" in
@@ -61,4 +79,4 @@ exec ssh -i "$WIN_SSH_KEY" \
     -o UserKnownHostsFile=/opt/controlpanel/ssh/known_hosts \
     -o ConnectTimeout=10 \
     "${WIN_USER}@${WIN_HOST}" \
-    "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\ControlPanel\bin\claude-session.ps1 -Action prep-launch -Project ${PROJECT} -Model ${MODEL}${RESUME_ARG}"
+    "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ProgramData\ControlPanel\bin\claude-session.ps1 -Action prep-launch -Project ${PROJECT} -Model ${MODEL}${RESUME_ARG}${GERALD_ARG}"
