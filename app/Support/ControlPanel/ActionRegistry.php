@@ -175,7 +175,7 @@ class ActionRegistry
             'none' => null,
             'site' => $this->ensureIn($arg, config('control_panel.sites', []), 'site', $field),
             'device' => $this->ensureIn($arg, array_column(config('control_panel.devices', []), 'id'), 'device', $field),
-            'project' => $this->ensureIn($arg, array_keys(config('control_panel.projects', [])), 'project', $field),
+            'project' => $this->ensureIn($arg, array_keys(Projects::labels()), 'project', $field),
             // Optional: absent model means "launch with the account default".
             'model' => ($arg === null || $arg === '')
                 ? null

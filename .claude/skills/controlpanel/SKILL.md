@@ -185,6 +185,16 @@ logged as the token's user; a missing or malformed `pid` is a 422 (2026-11-16, a
 **Butler** (`websites\Butler`, the household's Claude connector) calls every verb here as a
 ControlPanel service account named Butler with its own `X-Api-Token`, so its actions land in
 `action_logs` as that account.
+**Gerald** (`websites\Gerald`, Open session on its rows) has its own service key instead of an
+account: `GERALD_SERVICE_TOKEN` in `.env` (empty = off), sent as the same `X-Api-Token`,
+compared in constant time (2026-12-30). It opens only `GET projects`, `POST session`, `POST resume`;
+every other verb gets 401 "Gerald's key only opens Claude sessions." Its calls are logged with
+`user_id` null and `action_logs.via` = `gerald` (the dashboard's log column shows "—" for them).
+`POST /api/shortcut/session` also takes `dir` (a Windows path, either slash, any case): the project
+whose `dir` in `config/control_panel.php` `projects` is that folder or its nearest parent; `dir`
+wins over `project`; a folder no project lists, a relative path or a `..` segment is a 422 and
+nothing runs. Each project's `dir` mirrors its `LaunchClaudeSession_<key>` task's `-Dir`; keep
+the two in step. Windows still gets only the key.
 Full recipe: `provisioning/windows-actions-runbook.md` § "iPhone Shortcut".
 
 ## Claude connector (moved to Butler)

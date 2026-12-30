@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActionLog;
 use App\Support\ControlPanel\ActionRegistry;
 use App\Support\ControlPanel\BackupStatus;
+use App\Support\ControlPanel\Projects;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -24,7 +25,7 @@ class DashboardController extends Controller
             'logs' => ActionLog::with('user')->latest()->limit(15)->get(),
             'sites' => config('control_panel.sites', []),
             'devices' => config('control_panel.devices', []),
-            'projects' => config('control_panel.projects', []),
+            'projects' => Projects::labels(),
             'models' => config('control_panel.models', []),
             'backups' => BackupStatus::load(),
         ]);

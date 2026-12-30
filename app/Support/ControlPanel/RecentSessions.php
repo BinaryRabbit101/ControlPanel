@@ -81,7 +81,7 @@ class RecentSessions
             return ['sessions' => [], 'skipped' => 0, 'error' => 'Gemini sent back something unexpected.'];
         }
 
-        $labels = config('control_panel.projects', []);
+        $labels = Projects::labels();
         $skipped = max(0, (int) ($decoded['skipped'] ?? 0));
         $sessions = [];
         foreach ($decoded['sessions'] as $row) {

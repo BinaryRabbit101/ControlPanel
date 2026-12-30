@@ -23,15 +23,17 @@ class ActionDispatcher
 
     /**
      * Validate the arguments (422 on anything off the allowlist), log the
-     * request, then either dispatch it to the queue or run it inline.
+     * request, then either dispatch it to the queue or run it inline. `$via` names a
+     * service key (Gerald) when no account made the call; `$user` is then null.
      */
-    public function dispatch(User $user, Action $action, ?string $arg = null, ?string $arg2 = null): ActionLog
+    public function dispatch(?User $user, Action $action, ?string $arg = null, ?string $arg2 = null, ?string $via = null): ActionLog
     {
         $arg = $this->registry->validateArg($action, $arg);
         $arg2 = $this->registry->validateArg2($action, $arg2);
 
         $log = ActionLog::create([
-            'user_id' => $user->id,
+            'user_id' => $user?->id,
+            'via' => $via,
             'action_id' => $action->id,
             'category' => $action->category,
             'arg' => $arg,

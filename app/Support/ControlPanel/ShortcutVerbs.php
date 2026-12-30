@@ -64,7 +64,7 @@ class ShortcutVerbs
      */
     public function projects(): VerbResult
     {
-        $labels = array_values(config('control_panel.projects', []));
+        $labels = array_values(Projects::labels());
         natcasesort($labels);
 
         return new VerbResult(true, count($labels).' projects.', ['projects' => array_values($labels)]);
@@ -73,15 +73,41 @@ class ShortcutVerbs
     /**
      * Start a Claude remote-control session on Gemini in the project named by
      * `project` — its label ("Date Night") or key ("date-night"),
-     * case-insensitive. Runs win.launch-claude exactly like the dashboard card.
+     * case-insensitive — or, when `dir` is given, the project whose folder is
+     * that path or its nearest parent ({@see Projects::keyForDir()}); `dir` then
+     * wins over `project`. Runs win.launch-claude exactly like the dashboard
+     * card: Windows gets only the key, so the session always starts in the
+     * project's own listed folder. `$via` names a service key (Gerald) when
+     * `$user` is null.
      */
-    public function session(User $user, ?string $project): VerbResult
+    public function session(?User $user, ?string $project, ?string $dir = null, ?string $via = null): VerbResult
     {
-        if (($project = $this->project($project)) instanceof VerbResult) {
+        $project = trim((string) $dir) !== '' ? $this->projectForDir((string) $dir) : $this->project($project);
+        if ($project instanceof VerbResult) {
             return $project;
         }
 
-        return $this->run($user, 'win.launch-claude', $project['key'], "Starting a Claude session in {$project['label']}.");
+        return $this->run($user, 'win.launch-claude', $project['key'], "Starting a Claude session in {$project['label']}.", via: $via);
+    }
+
+    /**
+     * The project whose folder holds `dir`. A folder no project lists is refused:
+     * ControlPanel never opens a session anywhere it does not list.
+     *
+     * @return array{key: string, label: string}|VerbResult
+     */
+    public function projectForDir(string $dir): array|VerbResult
+    {
+        if (Projects::normaliseDir($dir) === null) {
+            return new VerbResult(false, "That isn't a folder on Gemini. Send the full path, like C:\\Users\\binar\\Documents\\HUB.", status: 422);
+        }
+
+        $key = Projects::keyForDir($dir);
+        if ($key === null) {
+            return new VerbResult(false, "That folder isn't in any ControlPanel project.", status: 422);
+        }
+
+        return ['key' => $key, 'label' => Projects::labels()[$key]];
     }
 
     /**
@@ -149,7 +175,7 @@ class ShortcutVerbs
      * (its process outlived its link to the app) is reconnected: the process
      * that resumed exactly that id is ended and the session resumed again.
      */
-    public function resume(User $user, ?string $session, ?string $project): VerbResult
+    public function resume(?User $user, ?string $session, ?string $project, ?string $via = null): VerbResult
     {
         $anyProject = trim((string) $project) === '';
         if (! $anyProject && ($project = $this->project($project)) instanceof VerbResult) {
@@ -190,8 +216,8 @@ class ShortcutVerbs
         }
 
         return $match['running']
-            ? $this->run($user, 'win.reconnect-claude', $project['key'], "Reconnecting \"{$match['title']}\" in {$project['label']}.", arg2: $id)
-            : $this->run($user, 'win.resume-claude', $project['key'], "Resuming \"{$match['title']}\" in {$project['label']}.", arg2: $id);
+            ? $this->run($user, 'win.reconnect-claude', $project['key'], "Reconnecting \"{$match['title']}\" in {$project['label']}.", arg2: $id, via: $via)
+            : $this->run($user, 'win.resume-claude', $project['key'], "Resuming \"{$match['title']}\" in {$project['label']}.", arg2: $id, via: $via);
     }
 
     /**
@@ -276,7 +302,7 @@ class ShortcutVerbs
             return new VerbResult(false, 'No project was chosen. Add project=<name>.', status: 422);
         }
 
-        foreach (config('control_panel.projects', []) as $key => $label) {
+        foreach (Projects::labels() as $key => $label) {
             if ($wanted === mb_strtolower((string) $key) || $wanted === mb_strtolower((string) $label)) {
                 return ['key' => (string) $key, 'label' => (string) $label];
             }
@@ -309,20 +335,21 @@ class ShortcutVerbs
     }
 
     private function run(
-        User $user,
+        ?User $user,
         string $actionId,
         ?string $arg,
         string $okMessage,
         ?string $failMessage = null,
         bool $speakResult = false,
         ?string $arg2 = null,
+        ?string $via = null,
     ): VerbResult {
         $action = $this->registry->find($actionId);
         if ($action === null || ! $action->enabled) {
             return new VerbResult(false, 'That action is disabled.', status: 403);
         }
 
-        $log = $this->dispatcher->dispatch($user, $action, $arg, $arg2);
+        $log = $this->dispatcher->dispatch($user, $action, $arg, $arg2, $via);
         $ok = $log->status === 'success';
 
         if ($speakResult) {

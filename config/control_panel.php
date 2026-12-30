@@ -59,6 +59,12 @@ return [
             'gemini' => ['wake' => 'win.wake', 'sleep' => 'win.sleep', 'ping' => 'win.ping', 'name' => 'Gemini'],
             'franklin' => ['wake' => 'franklin.wake', 'sleep' => 'franklin.sleep', 'ping' => 'franklin.ping', 'name' => 'Franklin'],
         ],
+
+        // Gerald's own service key (websites\Gerald, same box), sent as the same
+        // X-Api-Token header. It opens Claude sessions only: GET projects, POST
+        // session, POST resume. Every other verb refuses it with a 401. Calls made
+        // with it are logged with no user and via = 'gerald'. Empty = off.
+        'gerald_token' => env('GERALD_SERVICE_TOKEN', ''),
     ],
 
     /*
@@ -84,60 +90,65 @@ return [
     |--------------------------------------------------------------------------
     | VSCode projects for win.launch-claude
     |--------------------------------------------------------------------------
-    | key => label. The key is passed to the wrapper, which triggers a Windows
-    | Scheduled Task named "LaunchClaudeSession_<key>" on the interactive
+    | key => [label, dir]. The key is passed to the wrapper, which triggers a
+    | Windows Scheduled Task named "LaunchClaudeSession_<key>" on the interactive
     | desktop (that task runs `claude --remote-control` in the project dir).
+    | `dir` is a copy of that task's -Dir (read 2026-12-30), used only to map
+    | a folder to a project (POST /api/shortcut/session `dir`); it is never
+    | sent to Windows. null = no task on Gemini to read it from. Keep it in
+    | step with the task when a project moves. Read through
+    | App\Support\ControlPanel\Projects, not directly.
     */
     'projects' => [
-        'adventures' => 'Adventures',
-        'ai-campaign-manager' => 'AiCampaignManager',
-        'artwork' => 'Artwork',
-        'audiobook' => 'Audiobook',
-        'budget' => 'Budget',
-        'cadence' => 'Cadence',
-        'cafe' => 'Cafe',
-        'charlotte' => 'Charlotte',
-        'coloringbook' => 'ColoringBook',
-        'controlpanel' => 'ControlPanel',
-        'date-night' => 'Date Night',
-        'dead-quiet' => 'Dead Quiet',
-        'dnd' => 'DnD',
-        'duet' => 'Duet',
-        'farm-world' => 'Farm World',
-        'gifts' => 'Gifts',
-        'hazard-rally' => 'Hazard Rally',
-        'hatchlings' => 'Hatchlings',
-        'hearth' => 'Hearth',
-        'hub' => 'HUB',
-        'kitchen' => 'Kitchen',
-        'lifeboat' => 'Lifeboat',
-        'littlepocketmeseum' => 'LittlePocketMeseum',
-        'magic-deck-builder' => 'Magic Deck Builder',
-        'mantel' => 'Mantel',
-        'memo' => 'Memo',
-        'milerage' => 'MileRage',
-        'mini-pc' => 'mini-pc',
-        'models' => 'Models',
-        'mods-nercodancer' => 'mods-nercodancer',
-        'music' => 'Music',
-        'nailspin' => 'Spinner',
-        'navigation' => 'Navigation',
-        'night-harvest' => 'night-harvest',
-        'northerncall-v2' => 'NorthernCall_v2',
-        'passwordvault' => 'PasswordVault',
-        'powershell' => 'powershell',
-        'reminders' => 'Reminders',
-        'scriptables' => 'Scriptables',
-        'singular-coalescence' => 'SingularCoalescence',
-        'skullkeep' => 'SkullKeep',
-        'spray-clean' => 'Spray Clean',
-        'story-campaign' => 'StoryCampaign',
-        'studio' => 'Studio',
-        'tatertot' => 'TaterTot',
-        'test' => 'Test',
-        'the-corgi-squad' => 'The Corgi Squad',
-        'universe' => 'Universe',
-        'video' => 'Video',
+        'adventures' => ['label' => 'Adventures', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\Adventures'],
+        'ai-campaign-manager' => ['label' => 'AiCampaignManager', 'dir' => 'C:\Users\binar\Documents\websites\AiCampaignManager'],
+        'artwork' => ['label' => 'Artwork', 'dir' => 'C:\Users\binar\Documents\websites\Studio\generators\Artwork'],
+        'audiobook' => ['label' => 'Audiobook', 'dir' => 'C:\Users\binar\Documents\websites\Studio\generators\Audiobook'],
+        'budget' => ['label' => 'Budget', 'dir' => 'C:\Users\binar\Documents\websites\Budget'],
+        'cadence' => ['label' => 'Cadence', 'dir' => 'C:\Users\binar\Documents\websites\Cadence'],
+        'cafe' => ['label' => 'Cafe', 'dir' => null],
+        'charlotte' => ['label' => 'Charlotte', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\Stories\Charlotte'],
+        'coloringbook' => ['label' => 'ColoringBook', 'dir' => 'C:\Users\binar\Documents\ColoringBook'],
+        'controlpanel' => ['label' => 'ControlPanel', 'dir' => 'C:\Users\binar\Documents\websites\ControlPanel'],
+        'date-night' => ['label' => 'Date Night', 'dir' => 'C:\Users\binar\Documents\websites\DateNight'],
+        'dead-quiet' => ['label' => 'Dead Quiet', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\dead-quiet'],
+        'dnd' => ['label' => 'DnD', 'dir' => 'C:\Users\binar\Documents\DnD\project'],
+        'duet' => ['label' => 'Duet', 'dir' => 'C:\Users\binar\Documents\websites\Duet'],
+        'farm-world' => ['label' => 'Farm World', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\farm-world'],
+        'gifts' => ['label' => 'Gifts', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\Gifts'],
+        'hazard-rally' => ['label' => 'Hazard Rally', 'dir' => 'C:\Users\binar\Documents\websites\HazardRally'],
+        'hatchlings' => ['label' => 'Hatchlings', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\Hatchlings'],
+        'hearth' => ['label' => 'Hearth', 'dir' => 'C:\Users\binar\Documents\websites\Hearth'],
+        'hub' => ['label' => 'HUB', 'dir' => 'C:\Users\binar\Documents\HUB'],
+        'kitchen' => ['label' => 'Kitchen', 'dir' => 'C:\Users\binar\Documents\websites\Kitchen'],
+        'lifeboat' => ['label' => 'Lifeboat', 'dir' => 'C:\Users\binar\Documents\Lifeboat'],
+        'littlepocketmeseum' => ['label' => 'LittlePocketMeseum', 'dir' => 'C:\Users\binar\Documents\websites\LittlePocketMeseum'],
+        'magic-deck-builder' => ['label' => 'Magic Deck Builder', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\Magic Deck Builder'],
+        'mantel' => ['label' => 'Mantel', 'dir' => 'C:\Users\binar\Documents\websites\Mantel'],
+        'memo' => ['label' => 'Memo', 'dir' => 'C:\Users\binar\Documents\websites\Memo'],
+        'milerage' => ['label' => 'MileRage', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\MileRage'],
+        'mini-pc' => ['label' => 'mini-pc', 'dir' => 'C:\Users\binar\Documents\mini-pc'],
+        'models' => ['label' => 'Models', 'dir' => 'C:\Users\binar\Documents\websites\Studio\generators\Models'],
+        'mods-nercodancer' => ['label' => 'mods-nercodancer', 'dir' => 'C:\Users\binar\AppData\Local\NecroDancer\mods'],
+        'music' => ['label' => 'Music', 'dir' => 'C:\Users\binar\Documents\websites\Studio\generators\Music'],
+        'nailspin' => ['label' => 'Spinner', 'dir' => 'C:\Users\binar\Documents\websites\NailSpin'],
+        'navigation' => ['label' => 'Navigation', 'dir' => 'C:\Users\binar\Documents\websites\Navigation'],
+        'night-harvest' => ['label' => 'night-harvest', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\night-harvest'],
+        'northerncall-v2' => ['label' => 'NorthernCall_v2', 'dir' => 'C:\Users\binar\Documents\websites\northerncall_v2'],
+        'passwordvault' => ['label' => 'PasswordVault', 'dir' => 'C:\Users\binar\Documents\websites\PasswordVault'],
+        'powershell' => ['label' => 'powershell', 'dir' => 'C:\Users\binar\Documents\powershell'],
+        'reminders' => ['label' => 'Reminders', 'dir' => 'C:\Users\binar\Documents\websites\Reminders'],
+        'scriptables' => ['label' => 'Scriptables', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\Scriptables'],
+        'singular-coalescence' => ['label' => 'SingularCoalescence', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\singular-coalescence'],
+        'skullkeep' => ['label' => 'SkullKeep', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\SkullKeep'],
+        'spray-clean' => ['label' => 'Spray Clean', 'dir' => 'C:\Users\binar\Documents\Godot\v4.5.1\spray-clean'],
+        'story-campaign' => ['label' => 'StoryCampaign', 'dir' => 'C:\Users\binar\Documents\websites\StoryCampaign'],
+        'studio' => ['label' => 'Studio', 'dir' => 'C:\Users\binar\Documents\websites\Studio'],
+        'tatertot' => ['label' => 'TaterTot', 'dir' => 'C:\Users\binar\OneDrive\Documents\Claude\Projects\TaterTot'],
+        'test' => ['label' => 'Test', 'dir' => 'C:\Users\binar\Documents\websites\Test'],
+        'the-corgi-squad' => ['label' => 'The Corgi Squad', 'dir' => 'C:\Users\binar\Documents\websites\TheCorgiSquad'],
+        'universe' => ['label' => 'Universe', 'dir' => 'C:\Users\binar\Documents\Universe'],
+        'video' => ['label' => 'Video', 'dir' => 'C:\Users\binar\Documents\websites\Studio\generators\Video'],
     ],
 
     /*

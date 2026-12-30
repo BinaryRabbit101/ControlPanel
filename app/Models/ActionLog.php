@@ -9,6 +9,7 @@ class ActionLog extends Model
 {
     protected $fillable = [
         'user_id',
+        'via',
         'action_id',
         'category',
         'arg',

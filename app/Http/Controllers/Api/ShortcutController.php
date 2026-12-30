@@ -51,12 +51,18 @@ class ShortcutController extends Controller
 
     /**
      * Start a Claude remote-control session on Gemini in the project named by
-     * the required `project` — its label ("Date Night") or key ("date-night"),
-     * case-insensitive. Runs win.launch-claude exactly like the dashboard card.
+     * `project` — its label ("Date Night") or key ("date-night"),
+     * case-insensitive — or by `dir`, a Windows folder inside a listed project
+     * (wins over `project`). Runs win.launch-claude exactly like the dashboard card.
      */
     public function session(Request $request): JsonResponse
     {
-        return $this->json($this->verbs->session($request->user(), (string) $request->input('project', '')));
+        return $this->json($this->verbs->session(
+            $request->user(),
+            (string) $request->input('project', ''),
+            (string) $request->input('dir', ''),
+            $this->via($request),
+        ));
     }
 
     /**
@@ -81,6 +87,7 @@ class ShortcutController extends Controller
             $request->user(),
             (string) $request->input('session', ''),
             (string) $request->input('project', ''),
+            $this->via($request),
         ));
     }
 
@@ -100,6 +107,14 @@ class ShortcutController extends Controller
     public function end(Request $request): JsonResponse
     {
         return $this->json($this->verbs->endSession($request->user(), (string) $request->input('pid', '')));
+    }
+
+    /** The service key that made the call ('gerald'), or null for an account token. */
+    private function via(Request $request): ?string
+    {
+        $via = $request->attributes->get('api_service');
+
+        return is_string($via) ? $via : null;
     }
 
     private function json(VerbResult $result): JsonResponse
