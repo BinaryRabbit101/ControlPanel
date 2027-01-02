@@ -84,24 +84,32 @@ class ShortcutVerbs
      * win.launch-claude-gerald instead: the same launch, plus the number, which
      * Windows turns into the session's fixed first prompt. It is refused when
      * win.launch-claude itself is switched off.
+     *
+     * `$geraldWaiting` (the same rules) is a "Waiting on you" item's key instead,
+     * through win.launch-claude-waiting: that fixed first prompt tells the
+     * session to begin the item's work.
      */
-    public function session(?User $user, ?string $project, ?string $dir = null, ?string $via = null, ?int $geraldMessage = null): VerbResult
+    public function session(?User $user, ?string $project, ?string $dir = null, ?string $via = null, ?int $geraldMessage = null, ?string $geraldWaiting = null): VerbResult
     {
         $project = trim((string) $dir) !== '' ? $this->projectForDir((string) $dir) : $this->project($project);
         if ($project instanceof VerbResult) {
             return $project;
         }
 
-        if ($geraldMessage !== null) {
+        [$action, $arg2] = match (true) {
+            $geraldMessage !== null => ['win.launch-claude-gerald', 'gerald-'.$geraldMessage],
+            $geraldWaiting !== null => ['win.launch-claude-waiting', 'waiting-'.$geraldWaiting],
+            default => ['win.launch-claude', null],
+        };
+
+        if ($arg2 !== null) {
             $plain = $this->registry->find('win.launch-claude');
             if ($plain === null || ! $plain->enabled) {
                 return new VerbResult(false, 'That action is disabled.', status: 403);
             }
-
-            return $this->run($user, 'win.launch-claude-gerald', $project['key'], "Starting a Claude session in {$project['label']}.", arg2: 'gerald-'.$geraldMessage, via: $via);
         }
 
-        return $this->run($user, 'win.launch-claude', $project['key'], "Starting a Claude session in {$project['label']}.", via: $via);
+        return $this->run($user, $action, $project['key'], "Starting a Claude session in {$project['label']}.", arg2: $arg2, via: $via);
     }
 
     /**
@@ -123,6 +131,22 @@ class ShortcutVerbs
         }
 
         return $n;
+    }
+
+    /** A "Waiting on you" item's key, as Gerald defines it. \z: no trailing newline. */
+    public const GERALD_WAITING_PATTERN = '/^[a-z0-9][a-z0-9-]{1,79}\z/';
+
+    /** `gerald_waiting` as sent: an item's key, or null when absent or blank. */
+    public static function geraldWaiting(mixed $raw): string|VerbResult|null
+    {
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        if (! is_string($raw) || preg_match(self::GERALD_WAITING_PATTERN, $raw) !== 1) {
+            return new VerbResult(false, 'gerald_waiting must be 2 to 80 lowercase letters, digits and dashes, starting with a letter or digit.', status: 422);
+        }
+
+        return $raw;
     }
 
     /**

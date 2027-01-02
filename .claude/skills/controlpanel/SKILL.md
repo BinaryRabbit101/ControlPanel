@@ -202,6 +202,14 @@ is disabled) → `prep-launch -GeraldMessage <N>` → a stamped `next-gerald-<ke
 `launch` adds ONE fixed first prompt with only N in it ("Opened from Gerald for message N. First
 run: py …\Gerald\scripts\gerald.py show N …"). Digits are checked in Laravel, the wrapper and
 twice on Windows; never on a resume. No number = exactly the old launch.
+It also takes `gerald_waiting` (2027-01-01; the same rules, and a 422 together with
+`gerald_message`): the key of an item on Gerald's "Waiting on you" list,
+`^[a-z0-9][a-z0-9-]{1,79}$`. Hidden action `win.launch-claude-waiting`, arg2 `waiting-<key>` →
+`prep-launch -GeraldWaiting <key>` → a stamped `next-waiting-<key>.txt` sentinel (that `<key>` is the
+project's) → a different fixed first prompt: run `gerald.py waiting show <key>`, then **begin the
+item's work**; the tap covers that task only, and the session never ticks the item. The pattern is
+checked in Laravel (twice), the wrapper and twice on Windows. Both parts outside the site must be
+installed by hand: `claude-session.ps1` on Gemini and `win-launch-claude.sh` on the box.
 Full recipe: `provisioning/windows-actions-runbook.md` § "iPhone Shortcut".
 
 ## Claude connector (moved to Butler)

@@ -62,6 +62,14 @@ class ActionRegistry
                 hidden: true, timeout: 30,
                 description: 'Start a fresh Claude session that first reads one Gerald message, by its number only.',
             ),
+            // The same for an item on Gerald's "Waiting on you" list: only its key
+            // travels, and the fixed first prompt tells the session to begin it.
+            new Action(
+                id: 'win.launch-claude-waiting', label: 'Start Session (Waiting on you)', category: 'Gemini',
+                handler: 'ssh', script: 'win-launch-claude.sh', argKind: 'project', argKind2: 'gerald-waiting',
+                hidden: true, timeout: 30,
+                description: 'Start a fresh Claude session that begins one "Waiting on you" item, by its key only.',
+            ),
             // Resume an earlier session of a project ("Resume recent" list on
             // the Start Session card, and the Shortcut). Not cards of their own.
             new Action(
@@ -199,6 +207,8 @@ class ActionRegistry
             'session-id-optional' => ($arg === null || $arg === '') ? null : $this->ensureSessionId($arg, $field),
             // "gerald-<N>": a Gerald message number, 1 to 999999999, digits only.
             'gerald-message' => $this->ensureGeraldMessage($arg, $field),
+            // "waiting-<key>": a "Waiting on you" item's key, lowercase letters, digits, dashes.
+            'gerald-waiting' => $this->ensureGeraldWaiting($arg, $field),
             default => throw ValidationException::withMessages([$field => "Unknown argument kind for {$action->id}."]),
         };
     }
@@ -219,6 +229,18 @@ class ActionRegistry
     {
         if ($arg === null || preg_match(self::GERALD_MESSAGE_ARG_PATTERN, $arg) !== 1) {
             throw ValidationException::withMessages([$field => 'Invalid Gerald message.']);
+        }
+
+        return $arg;
+    }
+
+    /** The wrapper's second argument for a launch that begins a waiting item. */
+    public const GERALD_WAITING_ARG_PATTERN = '/^waiting-[a-z0-9][a-z0-9-]{1,79}\z/';
+
+    private function ensureGeraldWaiting(?string $arg, string $field): string
+    {
+        if ($arg === null || preg_match(self::GERALD_WAITING_ARG_PATTERN, $arg) !== 1) {
+            throw ValidationException::withMessages([$field => 'Invalid waiting item.']);
         }
 
         return $arg;

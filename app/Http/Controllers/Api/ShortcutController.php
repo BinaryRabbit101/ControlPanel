@@ -71,12 +71,31 @@ class ShortcutController extends Controller
             }
         }
 
+        // `gerald_waiting` = the key of an item on Gerald's "Waiting on you" list: the
+        // fresh session begins that item's work. Gerald's key only, and never with a
+        // message number: one first prompt per session.
+        $raw = $request->input('gerald_waiting');
+        $geraldWaiting = null;
+        if ($raw !== null && $raw !== '') {
+            if ($this->via($request) !== 'gerald') {
+                return $this->json(new VerbResult(false, 'gerald_waiting is only for Gerald.', status: 422));
+            }
+            if ($geraldMessage !== null) {
+                return $this->json(new VerbResult(false, 'Send gerald_message or gerald_waiting, not both.', status: 422));
+            }
+            $geraldWaiting = ShortcutVerbs::geraldWaiting($raw);
+            if ($geraldWaiting instanceof VerbResult) {
+                return $this->json($geraldWaiting);
+            }
+        }
+
         return $this->json($this->verbs->session(
             $request->user(),
             (string) $request->input('project', ''),
             (string) $request->input('dir', ''),
             $this->via($request),
             $geraldMessage,
+            $geraldWaiting,
         ));
     }
 

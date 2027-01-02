@@ -12,6 +12,9 @@
 #                               N (1-999999999, digits only) goes to Windows as
 #                               -GeraldMessage N and becomes the session's fixed
 #                               first prompt. Never with a resume. (added 2026-12-30)
+#   $2 = "waiting-<key>"  -> the same for an item on Gerald's "Waiting on you"
+#                               list: its key (2-80 of a-z 0-9 -) goes to Windows
+#                               as -GeraldWaiting <key>. (added 2027-01-01)
 #
 # Every token is guarded here (defense-in-depth on top of the Laravel
 # allowlist). The model is handed to Windows by name only; claude-session.ps1
@@ -19,6 +22,8 @@
 # be exactly a UUID, and Windows re-checks it is one of THIS project's sessions
 # and not already running before it fires the per-project Scheduled Task.
 set -euo pipefail
+# Byte order, so [a-z] below means exactly those 26 letters in every locale.
+LC_ALL=C
 
 # shellcheck source=/dev/null
 source /opt/controlpanel/bin/config.env
@@ -47,6 +52,15 @@ if [[ "$MODEL" =~ ^gerald-([1-9][0-9]{0,8})$ ]]; then
     MODEL="default"
 elif [[ "$MODEL" == gerald-* ]]; then
     echo "Invalid Gerald message number" >&2; exit 2
+elif [[ "$MODEL" =~ ^waiting-([a-z0-9][a-z0-9-]{1,79})$ ]]; then
+    # An item on Gerald's "Waiting on you" list, by its key: the same rules.
+    if [ -n "$RESUME" ]; then
+        echo "A waiting item opens a fresh session only" >&2; exit 2
+    fi
+    GERALD_ARG=" -GeraldWaiting ${BASH_REMATCH[1]}"
+    MODEL="default"
+elif [[ "$MODEL" == waiting-* ]]; then
+    echo "Invalid waiting item key" >&2; exit 2
 fi
 
 case "$PROJECT" in

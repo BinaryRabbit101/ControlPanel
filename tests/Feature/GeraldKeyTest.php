@@ -7,6 +7,7 @@ use App\Support\ControlPanel\ActionRegistry;
 use App\Support\ControlPanel\Projects;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -463,5 +464,146 @@ class GeraldKeyTest extends TestCase
         $this->assertNotNull($action);
         $this->assertTrue($action->hidden);
         $this->assertSame('gerald-message', $action->argKind2);
+    }
+
+    // ---- gerald_waiting: a fresh session that begins a "Waiting on you" item --
+
+    public function test_a_waiting_key_goes_to_the_wrapper_as_waiting_key_and_nothing_else(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['dir' => 'C:\Users\binar\Documents\HUB', 'gerald_waiting' => 'spotify-app'])
+            ->assertOk()
+            ->assertJson(['ok' => true, 'message' => 'Starting a Claude session in HUB.'])
+            ->assertJsonPath('action.action_id', 'win.launch-claude-waiting')
+            ->assertJsonPath('action.arg', 'hub')
+            ->assertJsonPath('action.arg2', 'waiting-spotify-app');
+
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'hub', 'waiting-spotify-app']);
+        Process::assertRanTimes(fn ($p) => true, 1);
+        $this->assertDatabaseHas('action_logs', ['action_id' => 'win.launch-claude-waiting', 'arg' => 'hub', 'arg2' => 'waiting-spotify-app', 'user_id' => null, 'via' => 'gerald']);
+    }
+
+    public function test_the_shortest_and_longest_waiting_keys_work(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        foreach (['a1', '4-', str_repeat('k', 80)] as $key) {
+            $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_waiting' => $key])
+                ->assertOk()
+                ->assertJsonPath('action.arg2', 'waiting-'.$key);
+        }
+    }
+
+    /** @return array<string, array{0: mixed}> */
+    public static function badWaitingKeys(): array
+    {
+        return [
+            'one character' => ['a'],
+            'too long' => [str_repeat('k', 81)],
+            'leading dash' => ['-spotify'],
+            'capitals' => ['Spotify-app'],
+            'underscore' => ['spotify_app'],
+            'a space' => ['spotify app'],
+            'a newline inside' => ["spotify\napp"],
+            'an accent' => ['spotifé'],
+            'shell text' => ['spotify; calc'],
+            'a quote' => ['spotify"app'],
+            'a subshell' => ['$(calc)'],
+            'a number' => [42],
+            'true' => [true],
+            'an array' => [['spotify-app']],
+        ];
+    }
+
+    #[DataProvider('badWaitingKeys')]
+    public function test_a_malformed_waiting_key_is_refused_and_nothing_runs($bad): void
+    {
+        Process::fake();
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_waiting' => $bad])
+            ->assertStatus(422)
+            ->assertJson(['ok' => false, 'message' => 'gerald_waiting must be 2 to 80 lowercase letters, digits and dashes, starting with a letter or digit.']);
+
+        Process::assertNothingRan();
+        $this->assertDatabaseCount('action_logs', 0);
+    }
+
+    public function test_the_registry_checks_the_waiting_key_again(): void
+    {
+        $registry = app(ActionRegistry::class);
+        $action = $registry->find('win.launch-claude-waiting');
+
+        $this->assertNotNull($action);
+        $this->assertTrue($action->hidden);
+        $this->assertSame('waiting-spotify-app', $registry->validateArg2($action, 'waiting-spotify-app'));
+        foreach ([null, '', 'spotify-app', 'waiting-', "waiting-spotify-app\n", 'waiting-a;calc', 'gerald-42'] as $bad) {
+            try {
+                $registry->validateArg2($action, $bad);
+                $this->fail('Accepted: '.json_encode($bad));
+            } catch (ValidationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_the_owner_token_may_not_send_a_waiting_key(): void
+    {
+        Process::fake();
+
+        $this->withHeader('X-Api-Token', $this->token)
+            ->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_waiting' => 'spotify-app'])
+            ->assertStatus(422)
+            ->assertJson(['ok' => false, 'message' => 'gerald_waiting is only for Gerald.']);
+
+        Process::assertNothingRan();
+    }
+
+    public function test_a_waiting_key_and_a_message_together_are_refused(): void
+    {
+        Process::fake();
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_message' => 42, 'gerald_waiting' => 'spotify-app'])
+            ->assertStatus(422)
+            ->assertJson(['ok' => false, 'message' => 'Send gerald_message or gerald_waiting, not both.']);
+
+        Process::assertNothingRan();
+    }
+
+    public function test_a_blank_waiting_key_is_a_plain_launch(): void
+    {
+        Process::fake(['*' => Process::result(output: 'SUCCESS')]);
+
+        foreach ([null, '', '  '] as $blank) {
+            $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_waiting' => $blank])
+                ->assertOk()
+                ->assertJsonPath('action.action_id', 'win.launch-claude')
+                ->assertJsonPath('action.arg2', null);
+        }
+        Process::assertNotRan(fn ($p) => count($p->command) > 2);
+    }
+
+    public function test_a_waiting_key_never_rides_on_a_resume(): void
+    {
+        $this->fakeRecentAll();
+
+        $this->gerald()->postJson('/api/shortcut/resume', ['session' => self::SESSION, 'gerald_waiting' => 'spotify-app'])
+            ->assertOk()
+            ->assertJsonPath('action.action_id', 'win.resume-claude');
+
+        Process::assertRan(fn ($p) => $p->command === [config('control_panel.bin').'/win-launch-claude.sh', 'hub', self::SESSION]);
+        Process::assertNotRan(fn ($p) => in_array('waiting-spotify-app', $p->command, true));
+    }
+
+    public function test_a_waiting_launch_is_refused_while_start_session_is_switched_off(): void
+    {
+        Process::fake();
+        config()->set('control_panel.disabled', ['win.launch-claude']);
+
+        $this->gerald()->postJson('/api/shortcut/session', ['project' => 'HUB', 'gerald_waiting' => 'spotify-app'])
+            ->assertStatus(403)
+            ->assertJsonPath('ok', false);
+
+        Process::assertNothingRan();
     }
 }
